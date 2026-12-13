@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ajanda tarihi</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --text: var(--tg-theme-text-color, #1f1f1f);
+    --hint: var(--tg-theme-hint-color, #8a8a8a);
+    --btn: var(--tg-theme-button-color, #2f7de1);
+    --btn-text: var(--tg-theme-button-text-color, #ffffff);
+    --box: var(--tg-theme-secondary-bg-color, #f1f3f5);
+    --danger: #d32f2f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 18px 16px 28px; background: var(--bg); color: var(--text);
+    font: 16px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  h1 { font-size: 19px; margin: 0 0 4px; }
+  .not { color: var(--hint); font-size: 14px; margin: 0 0 16px; white-space: pre-wrap; max-height: 4.2em; overflow: hidden; }
+  .hizli { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 18px; }
+  .hizli button {
+    border: 0; border-radius: 12px; padding: 14px 4px; font-size: 16px; font-weight: 600;
+    background: var(--box); color: var(--text);
+  }
+  .hizli button.secili { background: var(--btn); color: var(--btn-text); }
+  label.baslik { display: block; font-size: 13px; color: var(--hint); margin: 0 0 6px 2px; text-transform: uppercase; letter-spacing: .04em; }
+  .kutular { display: grid; gap: 8px; margin-bottom: 18px; }
+  .tarih { grid-template-columns: 1fr 1fr 1.5fr; }
+  .saat { grid-template-columns: 1fr 1fr; }
+  .kutu { display: flex; flex-direction: column; }
+  .kutu input {
+    width: 100%; border: 2px solid transparent; border-radius: 12px; background: var(--box); color: var(--text);
+    font-size: 28px; font-weight: 600; text-align: center; padding: 12px 4px; outline: none;
+  }
+  .kutu input:focus { border-color: var(--btn); }
+  .kutu input.hata { border-color: var(--danger); }
+  .kutu span { text-align: center; font-size: 12px; color: var(--hint); margin-top: 4px; }
+  .saatsiz { display: flex; align-items: center; gap: 10px; margin: -6px 0 18px 2px; font-size: 15px; }
+  .saatsiz input { width: 22px; height: 22px; }
+  .ozet { text-align: center; font-size: 17px; font-weight: 600; min-height: 1.4em; margin-bottom: 6px; }
+  .uyari { text-align: center; color: var(--danger); font-size: 14px; min-height: 1.3em; margin-bottom: 10px; }
+  #kaydet {
+    width: 100%; border: 0; border-radius: 12px; padding: 16px; font-size: 18px; font-weight: 700;
+    background: var(--btn); color: var(--btn-text);
+  }
+  #kaydet:disabled { opacity: .45; }
+  .saatkapali input { opacity: .35; }
+</style>
+</head>
+<body>
+  <h1>📅 Ajanda tarihi</h1>
+  <p class="not" id="not"></p>
+
+  <div class="hizli">
+    <button type="button" data-gun="0">Bugün</button>
+    <button type="button" data-gun="1">Yarın</button>
+    <button type="button" data-gun="2">Öbür gün</button>
+  </div>
+
+  <label class="baslik">Tarih</label>
+  <div class="kutular tarih">
+    <div class="kutu"><input id="g" inputmode="numeric" maxlength="2" placeholder="GG" autocomplete="off"><span>gün</span></div>
+    <div class="kutu"><input id="a" inputmode="numeric" maxlength="2" placeholder="AA" autocomplete="off"><span>ay</span></div>
+    <div class="kutu"><input id="y" inputmode="numeric" maxlength="4" placeholder="YYYY" autocomplete="off"><span>yıl</span></div>
+  </div>
+
+  <label class="baslik">Saat</label>
+  <div class="kutular saat" id="saatKutular">
+    <div class="kutu"><input id="s" inputmode="numeric" maxlength="2" placeholder="SS" autocomplete="off"><span>saat</span></div>
+    <div class="kutu"><input id="d" inputmode="numeric" maxlength="2" placeholder="DD" autocomplete="off"><span>dakika</span></div>
+  </div>
+  <label class="saatsiz"><input type="checkbox" id="saatsiz"> Saat belli değil (o gün sabah hatırlat)</label>
+
+  <div class="ozet" id="ozet"></div>
+  <div class="uyari" id="uyari"></div>
+  <button id="kaydet" type="button">Kaydet</button>
+
+<script>
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg) { tg.ready(); tg.expand(); }
+
+  const q = new URLSearchParams(location.search);
+  const grup = q.get("g") || "", mesaj = q.get("m") || "", onceki = q.get("v") || "";
+  const notYazi = q.get("t") || "";
+  document.getElementById("not").textContent = notYazi;
+
+  const AYLAR = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
+  const GUNLER = ["Pazar","Pazartesi","Salı","Çarşamba","Perşembe","Cuma","Cumartesi"];
+  const $ = id => document.getElementById(id);
+  const sira = ["g", "a", "y", "s", "d"];
+  const iki = n => String(n).padStart(2, "0");
+
+  // Önceden kaydedilmiş tarih varsa onunla, yoksa bu ay / bu yıl ile başla
+  const bugun = new Date();
+  if (/^\d{8}(\d{4})?$/.test(onceki)) {
+    $("y").value = onceki.slice(0, 4); $("a").value = onceki.slice(4, 6); $("g").value = onceki.slice(6, 8);
+    if (onceki.length === 12) { $("s").value = onceki.slice(8, 10); $("d").value = onceki.slice(10, 12); }
+    else $("saatsiz").checked = true;
+  } else {
+    $("a").value = iki(bugun.getMonth() + 1); $("y").value = bugun.getFullYear();
+  }
+
+  // Kutu dolunca sonrakine geç; kutuya dokununca içi seçilsin
+  sira.forEach((id, i) => {
+    const el = $(id);
+    el.addEventListener("focus", () => setTimeout(() => el.select(), 0));
+    el.addEventListener("input", () => {
+      el.value = el.value.replace(/\D/g, "");
+      el.classList.remove("hata");
+      document.querySelectorAll(".hizli button").forEach(b => b.classList.remove("secili"));
+      const tam = el.value.length >= el.maxLength;
+      if (tam && i < sira.length - 1) {
+        const sonraki = $(sira[i + 1]);
+        if (!(sonraki.id === "s" && $("saatsiz").checked)) sonraki.focus();
+      }
+      if (tam && id === "d") el.blur();
+      guncelle();
+    });
+  });
+
+  document.querySelectorAll(".hizli button").forEach(b => b.addEventListener("click", () => {
+    const t = new Date(); t.setDate(t.getDate() + Number(b.dataset.gun));
+    $("g").value = iki(t.getDate()); $("a").value = iki(t.getMonth() + 1); $("y").value = t.getFullYear();
+    document.querySelectorAll(".hizli button").forEach(x => x.classList.toggle("secili", x === b));
+    ["g", "a", "y"].forEach(id => $(id).classList.remove("hata"));
+    guncelle();
+    if (!$("saatsiz").checked) $("s").focus();
+  }));
+
+  $("saatsiz").addEventListener("change", () => {
+    const kapali = $("saatsiz").checked;
+    $("saatKutular").classList.toggle("saatkapali", kapali);
+    ["s", "d"].forEach(id => { $(id).disabled = kapali; $(id).classList.remove("hata"); });
+    guncelle();
+  });
+  $("saatsiz").dispatchEvent(new Event("change"));
+
+  function oku() {
+    const g = +$("g").value, a = +$("a").value;
+    let y = $("y").value.trim();
+    if (y.length === 2) y = "20" + y;
+    y = +y;
+    const saatsiz = $("saatsiz").checked;
+    const s = $("s").value === "" ? NaN : +$("s").value;
+    const d = $("d").value === "" ? (saatsiz ? 0 : (isNaN(s) ? NaN : 0)) : +$("d").value;
+    const hatalar = [];
+    const tarih = new Date(y, a - 1, g);
+    if (!g || !a || !y || tarih.getDate() !== g || tarih.getMonth() !== a - 1) hatalar.push("g", "a", "y");
+    if (!saatsiz) {
+      if (isNaN(s) || s < 0 || s > 23) hatalar.push("s");
+      if (isNaN(d) || d < 0 || d > 59) hatalar.push("d");
+    }
+    return { g, a, y, s, d, saatsiz, tarih, hatalar };
+  }
+
+  function guncelle() {
+    const o = oku();
+    const tarihTamam = !o.hatalar.includes("g");
+    let yazi = "";
+    if (tarihTamam) {
+      yazi = `${o.g} ${AYLAR[o.a - 1]} ${o.y} ${GUNLER[o.tarih.getDay()]}`;
+      if (o.saatsiz) yazi += " (saat yok)";
+      else if (!o.hatalar.length) yazi += `  ${iki(o.s)}:${iki(o.d)}`;
+    }
+    $("ozet").textContent = yazi;
+    $("uyari").textContent = "";
+    return o;
+  }
+
+  function kaydet() {
+    const o = guncelle();
+    sira.forEach(id => $(id).classList.toggle("hata", o.hatalar.includes(id)));
+    if (o.hatalar.length) {
+      $("uyari").textContent = o.hatalar.includes("g") ? "Tarihi kontrol edin." : "Saat ve dakikayı yazın ya da 'Saat belli değil'i seçin.";
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("error");
+      return;
+    }
+    const simdi = new Date(); simdi.setHours(0, 0, 0, 0);
+    if (o.tarih < simdi) {
+      $("uyari").textContent = "Bu tarih geçmişte kaldı.";
+      ["g", "a", "y"].forEach(id => $(id).classList.add("hata"));
+      return;
+    }
+    const v = `${o.y}${iki(o.a)}${iki(o.g)}` + (o.saatsiz ? "" : `${iki(o.s)}${iki(o.d)}`);
+    const veri = JSON.stringify({ g: grup, m: mesaj, v: v });
+    if (tg && tg.sendData && tg.initData !== undefined) {
+      tg.sendData(veri);              // bota gönderir ve pencereyi kapatır
+    } else {
+      $("uyari").textContent = "Bu sayfa Telegram içinden açılmalı.";
+    }
+  }
+
+  $("kaydet").addEventListener("click", kaydet);
+  guncelle();
+  setTimeout(() => { if (!/^\d{8}/.test(onceki)) $("g").focus(); }, 300);
+</script>
+</body>
+</html>
